@@ -1,39 +1,43 @@
-import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// The repository root is the directory holding this entrypoint.
-const repoRoot = dirname(fileURLToPath(import.meta.url));
-const postsPath = join(repoRoot, "POSTS.json");
+const here = dirname(fileURLToPath(import.meta.url));
+const postsPath = join(here, "POSTS.json");
+const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
 
-// The grader hands the output directory over in MAKEFUN_OUTPUT_DIR;
-// fall back to the shared /output mount when it is not set.
-const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
-const outputPath = join(outputDir, "POSTS.json");
-
-// Read and sanity-check the post list before copying anything.
 const raw = readFileSync(postsPath);
-const parsed = JSON.parse(raw.toString("utf8"));
-if (!parsed || !Array.isArray(parsed.posts)) {
-  throw new Error("POSTS.json must hold an object with a posts array");
+let data: unknown;
+try {
+  data = JSON.parse(raw.toString("utf-8"));
+} catch {
+  console.error("POSTS.json is not valid JSON");
+  process.exit(1);
 }
-if (parsed.posts.length < 1 || parsed.posts.length > 4) {
-  throw new Error("POSTS.json must name between 1 and 4 posts");
+if (
+  typeof data !== "object" ||
+  data === null ||
+  !Array.isArray((data as { posts?: unknown }).posts)
+) {
+  console.error("POSTS.json must be an object with a posts array");
+  process.exit(1);
 }
-for (const entry of parsed.posts) {
-  if (typeof entry !== "string" || entry.length === 0) {
-    throw new Error("every entry in POSTS.json must be a non-empty address");
+const posts = (data as { posts: unknown[] }).posts;
+if (posts.length < 1 || posts.length > 4) {
+  console.error("posts must contain 1 to 4 entries");
+  process.exit(1);
+}
+for (const post of posts) {
+  if (typeof post !== "string" || post.length === 0) {
+    console.error("every post must be a non-empty string URL");
+    process.exit(1);
   }
 }
-
-// Copy the file byte for byte so both runs write identical bytes.
-mkdirSync(outputDir, { recursive: true });
-copyFileSync(postsPath, outputPath);
-
-// Read the copy back and prove it matches the source byte for byte.
-const written = readFileSync(outputPath);
-if (!written.equals(raw)) {
-  throw new Error("the copy in the output directory does not match POSTS.json");
+mkdirSync(outDir, { recursive: true });
+writeFileSync(join(outDir, "POSTS.json"), raw);
+const back = readFileSync(join(outDir, "POSTS.json"));
+if (!back.equals(raw)) {
+  console.error("verification failed: output differs from POSTS.json");
+  process.exit(1);
 }
-
-console.log(`Wrote ${parsed.posts.length} post(s) to ${outputPath}`);
+console.log(`Wrote ${posts.length} post(s) to ${join(outDir, "POSTS.json")}`);
